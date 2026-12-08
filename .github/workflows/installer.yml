@@ -90,7 +90,7 @@ jobs:
       - name: Compilation web
         run: |
           echo "== flutter build web" | tee -a "$LOG"
-          flutter build web --dart-define=SUPABASE_URL=https://jzpjzsilicpjjicofcbq.supabase.co --dart-define=SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp6cGp6c2lsaWNwamppY29mY2JxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5OTk5MDAsImV4cCI6MjExMTU3NTkwMH0.BleHA2OhhJGyjl1TTQDp24eC-ZgIf0iNvEjL_g9ti_4 2>&1 | tee -a "$LOG"
+          flutter build web --dart-define=SUPABASE_URL=secrets.SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=secrets.SUPABASE_ANON_KEY 2>&1 | tee -a "$LOG"
 
       - name: Conserver le journal
         if: always()
