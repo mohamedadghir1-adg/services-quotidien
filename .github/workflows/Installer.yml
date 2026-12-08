@@ -1,0 +1,188 @@
+name: Installer le projet
+
+# Se lance quand vous déposez le fichier services-quotidien.zip à la racine du dépôt.
+# 1) décompresse le projet  2) vérifie l'application Flutter  3) vérifie la base de données
+# 4) écrit un rapport (branche « ci-report », fichier RAPPORT.md) que Claude peut lire.
+on:
+  push:
+    paths:
+      - "services-quotidien.zip"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    name: 1 - Décompresser le projet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Décompresser
+        run: |
+          test -f services-quotidien.zip || { echo "::error::Le fichier services-quotidien.zip est absent du dépôt."; exit 1; }
+          mkdir /tmp/projet
+          unzip -q services-quotidien.zip -d /tmp/projet
+          SRC=/tmp/projet/services-quotidien
+          test -d "$SRC/app" || { echo "::error::Le zip ne contient pas le dossier app."; exit 1; }
+          rm -rf "$SRC/.github"
+          cp -a "$SRC"/. .
+          rm -f services-quotidien.zip
+
+      - name: Enregistrer dans le dépôt
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add -A
+          git commit -m "Ajout du projet"
+          git push
+
+  flutter:
+    name: 2 - Application Flutter
+    needs: unpack
+    runs-on: ubuntu-latest
+    env:
+      LOG: /tmp/flutter.log
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Générer les dossiers de plateforme
+        run: |
+          flutter create . --platforms=android,web --project-name services_quotidien 2>&1 | tee -a "$LOG"
+          rm -f test/widget_test.dart
+
+      - name: Récupérer les dépendances
+        run: flutter pub get 2>&1 | tee -a "$LOG"
+
+      - name: Analyse statique
+        run: |
+          echo "== flutter analyze" | tee -a "$LOG"
+          flutter analyze --no-fatal-infos 2>&1 | tee -a "$LOG"
+
+      - name: Tests unitaires
+        run: |
+          echo "== flutter test" | tee -a "$LOG"
+          flutter test 2>&1 | tee -a "$LOG"
+
+      - name: Compilation web
+        run: |
+          echo "== flutter build web" | tee -a "$LOG"
+          flutter build web --dart-define=SUPABASE_URL=https://jzpjzsilicpjjicofcbq.supabase.co --dart-define=SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imp6cGp6c2lsaWNwamppY29mY2JxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5OTk5MDAsImV4cCI6MjExMTU3NTkwMH0.BleHA2OhhJGyjl1TTQDp24eC-ZgIf0iNvEjL_g9ti_4 2>&1 | tee -a "$LOG"
+
+      - name: Conserver le journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-flutter
+          path: /tmp/flutter.log
+          if-no-files-found: ignore
+
+  database:
+    name: 3 - Base de données
+    needs: unpack
+    runs-on: ubuntu-latest
+    env:
+      LOG: /tmp/database.log
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pgserver "psycopg[binary]" 2>&1 | tail -n 3 | tee -a "$LOG"
+
+      - name: Appliquer le schéma et les migrations
+        run: |
+          echo "== setup" | tee -a "$LOG"
+          python supabase/tests/setup.py 2>&1 | tee -a "$LOG"
+
+      - name: Tests de sécurité
+        run: |
+          echo "== tests de sécurité" | tee -a "$LOG"
+          python supabase/tests/test_security.py 2>&1 | tee -a "$LOG"
+
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Vérifier la fonction d'envoi des notifications
+        run: |
+          echo "== deno check" | tee -a "$LOG"
+          deno check supabase/functions/send-notifications/index.ts 2>&1 | tee -a "$LOG"
+
+      - name: Conserver le journal
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-database
+          path: /tmp/database.log
+          if-no-files-found: ignore
+
+  report:
+    name: 4 - Rapport pour Claude
+    needs: [unpack, flutter, database]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: logs
+          merge-multiple: true
+
+      - name: Écrire le rapport
+        env:
+          R_UNPACK: ${{ needs.unpack.result }}
+          R_FLUTTER: ${{ needs.flutter.result }}
+          R_DATABASE: ${{ needs.database.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p out
+          {
+            echo "# Rapport de vérification"
+            echo
+            echo "- Date : $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "- Exécution : $RUN_URL"
+            echo "- 1 Décompresser : $R_UNPACK"
+            echo "- 2 Flutter : $R_FLUTTER"
+            echo "- 3 Base de données : $R_DATABASE"
+            for f in flutter database; do
+              echo
+              echo "## Journal $f (200 dernières lignes)"
+              echo '```'
+              if [ -f "logs/$f.log" ]; then tail -n 200 "logs/$f.log"; else echo "(pas de journal)"; fi
+              echo '```'
+            done
+          } > out/RAPPORT.md
+
+      - name: Publier le rapport (branche ci-report)
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd out
+          git init -q -b ci-report
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add RAPPORT.md
+          git commit -qm "Rapport de vérification"
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${REPO}.git"
+          git push -f origin ci-report
