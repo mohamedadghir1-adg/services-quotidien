@@ -1,1 +1,7 @@
 include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  errors:
+    # Anciens noms signalés par les versions récentes de Flutter : simples informations,
+    # masquées pour que les vraies erreurs restent lisibles dans les rapports.
+    deprecated_member_use: ignore
