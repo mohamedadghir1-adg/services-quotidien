@@ -100,7 +100,8 @@ class SupportQueueScreen extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(advisorGrantsProvider);
-          await ref.refresh(queueProvider.future);
+          ref.invalidate(queueProvider);
+          await ref.read(queueProvider.future);
         },
         child: ListView(padding: const EdgeInsets.all(16), children: [
           grants.maybeWhen(
