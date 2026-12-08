@@ -1,0 +1,36 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+*.iml
+.idea/
+.vscode/
+# Dossiers de plateforme générés (recréés par « flutter create . »)
+app/android/
+app/ios/
+app/web/
+app/macos/
+app/linux/
+app/windows/
+app/.metadata
+
+# SECRETS : ne JAMAIS les commiter
+.env
+.env.*
+*.pem
+service-account*.json
+**/google-services.json
+**/GoogleService-Info.plist
+**/firebase_options.dart
+**/key.properties
+*.jks
+*.keystore
+supabase/.temp/
+supabase/.branches/
+
+# Divers
+.DS_Store
+__pycache__/
+*.zip
