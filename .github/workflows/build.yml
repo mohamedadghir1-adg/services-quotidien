@@ -1,0 +1,62 @@
+name: Build application
+
+# Se lance à la demande : onglet Actions > « Build application » > Run workflow
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier les secrets
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Ajoutez les secrets SUPABASE_URL et SUPABASE_ANON_KEY (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Générer les dossiers de plateforme
+        run: |
+          flutter create . --platforms=android,web --project-name services_quotidien
+          rm -f test/widget_test.dart
+          M=android/app/src/main/AndroidManifest.xml
+          # Autoriser internet (absent par défaut en version « release ») et les notifications
+          sed -i 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|&\n    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>|' "$M"
+          sed -i 's|android:label="services_quotidien"|android:label="Mon Quotidien"|' "$M"
+          grep -q "android.permission.INTERNET" "$M" || { echo "::error::Permission internet non ajoutée"; exit 1; }
+
+      - run: flutter pub get
+
+      - name: Compiler l'application Android (APK)
+        run: flutter build apk --release --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - name: Compiler la version web
+        run: flutter build web --release --dart-define=SUPABASE_URL="$SUPABASE_URL" --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: application-android
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: application-web
+          path: app/build/web
