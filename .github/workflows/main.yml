@@ -1,12 +1,16 @@
 name: Installer le projet
 
-# Se lance quand vous déposez le fichier services-quotidien.zip à la racine du dépôt.
+# Se lance quand vous déposez services-quotidien.zip, quand vous modifiez app/ ou supabase/,
+# ou à la demande (Actions > Installer le projet > Run workflow).
 # 1) décompresse le projet  2) vérifie l'application Flutter  3) vérifie la base de données
 # 4) écrit un rapport (branche « ci-report », fichier RAPPORT.md) que Claude peut lire.
 on:
   push:
+    branches: [main]
     paths:
       - "services-quotidien.zip"
+      - "app/**"
+      - "supabase/**"
   workflow_dispatch:
 
 permissions:
@@ -21,7 +25,10 @@ jobs:
 
       - name: Décompresser
         run: |
-          test -f services-quotidien.zip || { echo "::error::Le fichier services-quotidien.zip est absent du dépôt."; exit 1; }
+          if [ ! -f services-quotidien.zip ]; then
+            echo "Projet déjà installé : rien à décompresser, on passe aux vérifications."
+            exit 0
+          fi
           mkdir /tmp/projet
           unzip -q services-quotidien.zip -d /tmp/projet
           SRC=/tmp/projet/services-quotidien
@@ -35,6 +42,10 @@ jobs:
           git config user.name "github-actions"
           git config user.email "github-actions@users.noreply.github.com"
           git add -A
+          if git diff --cached --quiet; then
+            echo "Rien à enregistrer."
+            exit 0
+          fi
           git commit -m "Ajout du projet"
           git push
 
